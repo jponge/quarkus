@@ -1,12 +1,18 @@
 package io.quarkus.mutiny.runtime;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 import org.jboss.logging.Logger;
 
+import io.smallrye.mutiny.infrastructure.CallbackDecorator;
 import io.smallrye.mutiny.infrastructure.Infrastructure;
+import io.smallrye.mutiny.infrastructure.InfrastructureConfiguration;
+import io.smallrye.mutiny.infrastructure.MultiInterceptor;
+import io.smallrye.mutiny.infrastructure.UniInterceptor;
 
 /**
  * Utility methods for configuring the Mutiny {@link Infrastructure} during application startup.
@@ -17,6 +23,54 @@ public class MutinyInfrastructure {
      * The prefix used by Vert.x event loop thread names.
      */
     public static final String VERTX_EVENT_LOOP_THREAD_PREFIX = "vert.x-eventloop-thread-";
+
+    /**
+     * The system property disabling the Mutiny callback decorators, as read by {@link Infrastructure}.
+     */
+    static final String DISABLE_CALLBACK_DECORATORS_PROPERTY = "mutiny.disableCallBackDecorators";
+
+    /**
+     * Configure the Mutiny infrastructure in a single call, so that Mutiny does not look up its interceptors,
+     * callback decorators and default executor with {@link java.util.ServiceLoader}.
+     * <p>
+     * The interceptors and callback decorators are discovered at build time. The callback decorators are not
+     * registered when the {@value #DISABLE_CALLBACK_DECORATORS_PROPERTY} system property is {@code true}, as Mutiny
+     * does when it uses {@link java.util.ServiceLoader}.
+     *
+     * @param uniInterceptors the {@link UniInterceptor} classes
+     * @param multiInterceptors the {@link MultiInterceptor} classes
+     * @param callbackDecorators the {@link CallbackDecorator} classes
+     */
+    public static void configure(List<Class<? extends UniInterceptor>> uniInterceptors,
+            List<Class<? extends MultiInterceptor>> multiInterceptors,
+            List<Class<? extends CallbackDecorator>> callbackDecorators) {
+        List<CallbackDecorator> decorators;
+        if (Boolean.getBoolean(DISABLE_CALLBACK_DECORATORS_PROPERTY)) {
+            decorators = List.of();
+        } else {
+            decorators = instantiate(callbackDecorators);
+        }
+        Infrastructure.configure(new InfrastructureConfiguration()
+                .withUniInterceptors(instantiate(uniInterceptors))
+                .withMultiInterceptors(instantiate(multiInterceptors))
+                .withCallbackDecorators(decorators)
+                .withDroppedExceptionHandler(droppedExceptionHandler())
+                .withCanCallerThreadBeBlockedSupplier(threadBlockingChecker())
+                .withOperatorLogger(operatorLogger()));
+    }
+
+    private static <T> List<T> instantiate(List<Class<? extends T>> classes) {
+        List<T> instances = new ArrayList<>(classes.size());
+        for (Class<? extends T> clazz : classes) {
+            try {
+                // like ServiceLoader, require a public no-argument constructor
+                instances.add(clazz.getConstructor().newInstance());
+            } catch (ReflectiveOperationException e) {
+                throw new IllegalStateException("Unable to instantiate the Mutiny interceptor " + clazz.getName(), e);
+            }
+        }
+        return instances;
+    }
 
     /**
      * Configure the Mutiny infrastructure to use the given executor as the default executor.
@@ -31,23 +85,23 @@ public class MutinyInfrastructure {
     }
 
     /**
-     * Configure the dropped exception handler to log exceptions that Mutiny could not deliver.
+     * The dropped exception handler, logging the exceptions that Mutiny could not deliver.
      */
-    public static void configureDroppedExceptionHandler() {
+    private static Consumer<Throwable> droppedExceptionHandler() {
         Logger logger = Logger.getLogger(MutinyInfrastructure.class);
-        Infrastructure.setDroppedExceptionHandler(new Consumer<Throwable>() {
+        return new Consumer<Throwable>() {
             @Override
             public void accept(Throwable throwable) {
                 logger.error("Mutiny had to drop the following exception", throwable);
             }
-        });
+        };
     }
 
     /**
-     * Configure the thread blocking checker to prevent blocking on Vert.x event loop threads.
+     * The thread blocking checker, preventing blocking on Vert.x event loop threads.
      */
-    public static void configureThreadBlockingChecker() {
-        Infrastructure.setCanCallerThreadBeBlockedSupplier(new BooleanSupplier() {
+    private static BooleanSupplier threadBlockingChecker() {
+        return new BooleanSupplier() {
             @Override
             public boolean getAsBoolean() {
                 /*
@@ -60,15 +114,15 @@ public class MutinyInfrastructure {
                 String threadName = Thread.currentThread().getName();
                 return !threadName.startsWith(VERTX_EVENT_LOOP_THREAD_PREFIX);
             }
-        });
+        };
     }
 
     /**
-     * Configure the operator logger for Mutiny pipeline debugging.
+     * The operator logger for Mutiny pipeline debugging.
      */
-    public static void configureOperatorLogger() {
+    private static Infrastructure.OperatorLogger operatorLogger() {
         Logger logger = Logger.getLogger(MutinyInfrastructure.class);
-        Infrastructure.setOperatorLogger(new Infrastructure.OperatorLogger() {
+        return new Infrastructure.OperatorLogger() {
             @Override
             public void log(String identifier, String event, Object value, Throwable failure) {
                 String log = identifier + " | ";
@@ -81,6 +135,6 @@ public class MutinyInfrastructure {
                 }
                 logger.info(log);
             }
-        });
+        };
     }
 }
