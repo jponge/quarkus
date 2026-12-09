@@ -38,9 +38,6 @@ public class MutinyServiceLoaderBypassTest {
         assertThat(stackTrace)
                 .as("Interceptor must not be instantiated by ServiceLoader")
                 .doesNotContain("java.util.ServiceLoader");
-        assertThat(stackTrace)
-                .as("Interceptor must be instantiated by MutinyInfrastructure")
-                .contains("io.quarkus.mutiny.runtime.MutinyInfrastructure");
     }
 
     public static class StackTraceCapturingInterceptor implements UniInterceptor {

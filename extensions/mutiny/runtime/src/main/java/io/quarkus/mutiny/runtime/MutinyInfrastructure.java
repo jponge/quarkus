@@ -3,11 +3,14 @@ package io.quarkus.mutiny.runtime;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 import org.jboss.logging.Logger;
 
-import io.smallrye.mutiny.infrastructure.BootstrapConfiguration;
+import io.smallrye.mutiny.infrastructure.CallbackDecorator;
 import io.smallrye.mutiny.infrastructure.Infrastructure;
+import io.smallrye.mutiny.infrastructure.MultiInterceptor;
+import io.smallrye.mutiny.infrastructure.UniInterceptor;
 
 /**
  * Utility methods for configuring the Mutiny {@link Infrastructure} during application startup.
@@ -87,21 +90,35 @@ public class MutinyInfrastructure {
             int bufferSizeXs,
             int bufferSizeS) {
 
-        MutinyInterceptorFactory f = factory;
-        if (f == null) {
+        MutinyInterceptorFactory interceptorFactory = factory;
+        if (interceptorFactory == null) {
             throw new IllegalStateException("MutinyInterceptorFactory was not set at STATIC_INIT");
         }
 
-        BootstrapConfiguration config = new BootstrapConfiguration(
-                executor, DROPPED_EXCEPTION_HANDLER, CAN_CALLER_THREAD_BE_BLOCKED_SUPPLIER, OPERATOR_LOGGER);
-
-        config.setUniInterceptors(f.uniInterceptors());
-        config.setMultiInterceptors(f.multiInterceptors());
-        config.setCallbackDecorators(f.callbackDecorators());
-        config.setMultiOverflowDefaultBufferSize(overflowBufferSize);
-        config.setBufferSizeXs(bufferSizeXs);
-        config.setBufferSizeS(bufferSizeS);
-
-        Infrastructure.bootstrap(config);
+        Infrastructure.bootstrap(
+                executor,
+                DROPPED_EXCEPTION_HANDLER,
+                CAN_CALLER_THREAD_BE_BLOCKED_SUPPLIER,
+                OPERATOR_LOGGER,
+                new Supplier<UniInterceptor[]>() {
+                    @Override
+                    public UniInterceptor[] get() {
+                        return interceptorFactory.uniInterceptors();
+                    }
+                },
+                new Supplier<MultiInterceptor[]>() {
+                    @Override
+                    public MultiInterceptor[] get() {
+                        return interceptorFactory.multiInterceptors();
+                    }
+                },
+                new Supplier<CallbackDecorator[]>() {
+                    @Override
+                    public CallbackDecorator[] get() {
+                        return interceptorFactory.callbackDecorators();
+                    }
+                },
+                null,
+                overflowBufferSize, bufferSizeXs, bufferSizeS);
     }
 }

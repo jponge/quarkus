@@ -24,8 +24,8 @@ import io.quarkus.deployment.util.ServiceUtil;
 import io.quarkus.gizmo2.ClassOutput;
 import io.quarkus.gizmo2.Expr;
 import io.quarkus.gizmo2.Gizmo;
+import io.quarkus.gizmo2.creator.BlockCreator;
 import io.quarkus.gizmo2.desc.ConstructorDesc;
-import io.quarkus.gizmo2.desc.MethodDesc;
 import io.quarkus.mutiny.deployment.MutinyInterceptorBuildItem.InterceptorKind;
 import io.quarkus.mutiny.runtime.MutinyConfig;
 import io.quarkus.mutiny.runtime.MutinyInfrastructure;
@@ -40,7 +40,9 @@ public class MutinyProcessor {
 
     private static final String GENERATED_FACTORY_CLASS = "io.quarkus.mutiny.runtime.generated.MutinyInterceptorFactoryImpl";
 
-    private static final MethodDesc LIST_OF_0 = MethodDesc.of(List.class, "of", List.class);
+    private static final ClassDesc CD_UniInterceptor = ClassDesc.of("io.smallrye.mutiny.infrastructure.UniInterceptor");
+    private static final ClassDesc CD_MultiInterceptor = ClassDesc.of("io.smallrye.mutiny.infrastructure.MultiInterceptor");
+    private static final ClassDesc CD_CallbackDecorator = ClassDesc.of("io.smallrye.mutiny.infrastructure.CallbackDecorator");
 
     @BuildStep
     void discoverInterceptors(BuildProducer<MutinyInterceptorBuildItem> producer) throws IOException {
@@ -83,33 +85,33 @@ public class MutinyProcessor {
 
             cc.constructor(ctor -> {
                 ctor.public_();
-                ctor.body(b0 -> {
-                    b0.invokeSpecial(ConstructorDesc.of(Object.class), ctor.this_());
-                    b0.return_();
+                ctor.body(b -> {
+                    b.invokeSpecial(ConstructorDesc.of(Object.class), ctor.this_());
+                    b.return_();
                 });
             });
 
             cc.method("uniInterceptors", mc -> {
                 mc.public_();
-                mc.returning(List.class);
-                mc.body(b0 -> {
-                    b0.return_(createInterceptorList(b0, uniNames));
+                mc.returning(CD_UniInterceptor.arrayType());
+                mc.body(b -> {
+                    b.return_(createInterceptorArray(b, uniNames, CD_UniInterceptor));
                 });
             });
 
             cc.method("multiInterceptors", mc -> {
                 mc.public_();
-                mc.returning(List.class);
-                mc.body(b0 -> {
-                    b0.return_(createInterceptorList(b0, multiNames));
+                mc.returning(CD_MultiInterceptor.arrayType());
+                mc.body(b -> {
+                    b.return_(createInterceptorArray(b, multiNames, CD_MultiInterceptor));
                 });
             });
 
             cc.method("callbackDecorators", mc -> {
                 mc.public_();
-                mc.returning(List.class);
-                mc.body(b0 -> {
-                    b0.return_(createInterceptorList(b0, decoratorNames));
+                mc.returning(CD_CallbackDecorator.arrayType());
+                mc.body(b -> {
+                    b.return_(createInterceptorArray(b, decoratorNames, CD_CallbackDecorator));
                 });
             });
         });
@@ -171,18 +173,18 @@ public class MutinyProcessor {
         return new MutinyRuntimeInitBuildItem();
     }
 
-    private static Expr createInterceptorList(
-            io.quarkus.gizmo2.creator.BlockCreator b,
-            List<String> classNames) {
+    private static Expr createInterceptorArray(
+            BlockCreator b,
+            List<String> classNames,
+            ClassDesc componentType) {
         if (classNames.isEmpty()) {
-            return b.invokeStatic(LIST_OF_0);
+            return b.newArray(componentType);
         }
         Expr[] instances = new Expr[classNames.size()];
         for (int i = 0; i < classNames.size(); i++) {
             instances[i] = b.new_(ConstructorDesc.of(ClassDesc.of(classNames.get(i))));
         }
-        return b.invokeStatic(MethodDesc.of(List.class, "of", List.class, Object[].class),
-                b.newArray(Object.class, instances));
+        return b.newArray(componentType, instances);
     }
 
     private static List<String> classNamesOfKind(List<MutinyInterceptorBuildItem> items, InterceptorKind kind) {
