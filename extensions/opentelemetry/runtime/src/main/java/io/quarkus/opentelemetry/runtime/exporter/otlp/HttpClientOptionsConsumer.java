@@ -12,6 +12,8 @@ import io.quarkus.opentelemetry.runtime.config.runtime.exporter.OtlpExporterConf
 import io.quarkus.opentelemetry.runtime.config.runtime.exporter.OtlpExporterTracesConfig;
 import io.quarkus.tls.TlsConfiguration;
 import io.quarkus.tls.TlsConfigurationRegistry;
+import io.quarkus.vertx.core.runtime.config.VertxConfiguration;
+import io.smallrye.config.Config;
 import io.vertx.core.http.HttpClientOptions;
 import io.vertx.core.net.PemKeyCertOptions;
 import io.vertx.core.net.PemTrustOptions;
@@ -38,6 +40,9 @@ class HttpClientOptionsConsumer implements Consumer<HttpClientOptions> {
 
     @Override
     public void accept(HttpClientOptions options) {
+        options.setHttp2MultiplexImplementation(Config.get()
+                .getConfigMapping(VertxConfiguration.class)
+                .useHttp2MultiplexImplementation());
         configureTLS(options);
         if (config.proxyOptions().enabled()) {
             configureProxyOptions(options);
